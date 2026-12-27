@@ -372,6 +372,7 @@ pan_orbit_gizmo = [
 
 # Enable support for the Bevy Remote Protocol
 bevy_remote = ["dep:bevy_remote", "serialize"]
+bevy_harness = ["bevy_remote", "std"]
 bevy_remote_client = [
   "bevy_remote",
   "bevy_remote/client",

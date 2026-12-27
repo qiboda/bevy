@@ -416,6 +416,9 @@ pan_orbit_gizmo = ["bevy_internal/pan_orbit_gizmo"]
 # Enable the Bevy Remote Protocol
 bevy_remote = ["bevy_internal/bevy_remote"]
 
+# Let Bevy Harness attach a local BRP server to DefaultPlugins for managed native runs
+bevy_harness = ["bevy_remote", "bevy_internal/bevy_harness"]
+
 # Enable a native client for calling a running app over the Bevy Remote Protocol, used by in-engine tools like the inspector and by the remote examples
 bevy_remote_client = ["bevy_remote", "bevy_internal/bevy_remote_client"]
 

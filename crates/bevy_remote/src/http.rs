@@ -23,7 +23,7 @@ use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::resource::Resource;
 #[cfg(feature = "bevy_render")]
 use bevy_ecs::schedule::IntoScheduleConfigs as _;
-use bevy_ecs::system::Res;
+use bevy_ecs::system::{Res, ResMut};
 #[cfg(feature = "bevy_render")]
 use bevy_render::{RenderApp, RenderStartup};
 use bevy_tasks::{futures_lite::StreamExt, IoTaskPool};
@@ -173,7 +173,8 @@ impl RemoteHttpPlugin {
         self.address = address.into();
         self
     }
-    /// Set the remote port that the server will listen on.
+    /// Set the remote port that the server will listen on. Zero lets the OS
+    /// choose a free port, available via [`HostPort`] after startup.
     #[must_use]
     pub fn with_port(mut self, port: u16) -> Self {
         self.port = port;
@@ -241,13 +242,27 @@ fn start_http_server(
     request_sender: Res<BrpSender>,
     methods: Res<RemoteMethods>,
     address: Res<HostAddress>,
-    remote_port: Res<HostPort>,
+    mut remote_port: ResMut<HostPort>,
     headers: Res<HostHeaders>,
 ) {
+    // Bind once. Choosing a free port and reopening it later races other apps.
+    let listener = match Async::<TcpListener>::bind((address.0, remote_port.0)) {
+        Ok(listener) => listener,
+        Err(error) => {
+            bevy_log::error!("Failed to bind BRP listener: {error}");
+            return;
+        }
+    };
+    if remote_port.0 == 0 {
+        remote_port.0 = listener
+            .get_ref()
+            .local_addr()
+            .expect("bound TCP listener")
+            .port();
+    }
     IoTaskPool::get()
         .spawn(server_main(
-            address.0,
-            remote_port.0,
+            listener,
             request_sender.clone(),
             methods.clone(),
             headers.0.clone(),
@@ -257,19 +272,12 @@ fn start_http_server(
 
 /// The Bevy Remote Protocol server main loop.
 async fn server_main(
-    address: IpAddr,
-    port: u16,
+    listener: Async<TcpListener>,
     request_sender: Sender<BrpMessage>,
     methods: RemoteMethods,
     headers: Headers,
 ) -> AnyhowResult<()> {
-    listen(
-        Async::<TcpListener>::bind((address, port))?,
-        &request_sender,
-        &methods,
-        &headers,
-    )
-    .await
+    listen(listener, &request_sender, &methods, &headers).await
 }
 
 async fn listen(

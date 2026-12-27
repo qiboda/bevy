@@ -111,6 +111,10 @@ plugin_group! {
         bevy_picking:::DefaultPickingPlugins,
         #[doc(hidden)]
         :IgnoreAmbiguitiesPlugin,
+        #[doc(hidden)]
+        #[cfg(feature = "bevy_harness")]
+        #[custom(cfg(not(target_family = "wasm")))]
+        :HarnessPlugin,
     }
     /// [`DefaultPlugins`] obeys *Cargo* *feature* flags. Users may exert control over this plugin group
     /// by disabling `default-features` in their `Cargo.toml` and enabling only those features
@@ -119,6 +123,52 @@ plugin_group! {
     /// [`DefaultPlugins`] contains all the plugins typically required to build
     /// a *Bevy* application which includes a *window* and presentation components.
     /// For the absolute minimum number of plugins needed to run a Bevy application, see [`MinimalPlugins`].
+}
+
+// Wait for the app to register any explicit remote plugins after DefaultPlugins.
+// Both remote plugins install their systems during build, before Startup runs.
+#[cfg(all(feature = "bevy_harness", not(target_family = "wasm")))]
+#[derive(Default)]
+struct HarnessPlugin;
+
+#[cfg(all(feature = "bevy_harness", not(target_family = "wasm")))]
+impl Plugin for HarnessPlugin {
+    fn build(&self, _app: &mut bevy_app::App) {}
+
+    fn finish(&self, app: &mut bevy_app::App) {
+        extern crate std;
+        use bevy_remote::{
+            http::{HostAddress, HostPort, RemoteHttpPlugin, DEFAULT_ADDR},
+            RemotePlugin,
+        };
+        use std::io::Write;
+
+        if std::env::var("BEVY_HARNESS_BRP").as_deref() != Ok("1") {
+            return;
+        }
+        if !app.is_plugin_added::<RemotePlugin>() {
+            app.add_plugins(RemotePlugin::default());
+        }
+        if !app.is_plugin_added::<RemoteHttpPlugin>() {
+            app.add_plugins(RemoteHttpPlugin::default());
+        }
+        app.insert_resource(HostAddress(DEFAULT_ADDR))
+            .insert_resource(HostPort(0))
+            .add_systems(
+                bevy_app::PostStartup,
+                |port: bevy_ecs::system::Res<HostPort>| {
+                    if port.0 != 0 {
+                        let _ = std::writeln!(std::io::stderr(), "BEVY_HARNESS_BRP={}", port.0);
+                    }
+                },
+            );
+        #[cfg(feature = "bevy_render")]
+        if let Some(render) = app.get_sub_app_mut(bevy_render::RenderApp) {
+            render
+                .insert_resource(HostAddress(DEFAULT_ADDR))
+                .insert_resource(HostPort(0));
+        }
+    }
 }
 
 #[derive(Default)]
